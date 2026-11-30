@@ -1,8 +1,11 @@
-name: Build toy web app
+name: Build and deploy toy web app
 on:
   push:
     branches: [main]
   workflow_dispatch:
+concurrency:
+  group: toy-web-production
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -24,3 +27,27 @@ jobs:
           name: toy-web-linux-x64
           path: toy-web-linux-x64.tar.gz
           retention-days: 7
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: toy-web-linux-x64
+      - name: Deploy verified app over restricted SSH
+        env:
+          DEPLOY_KEY: ${{ secrets.TOY_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.TOY_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/toy_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          trap 'rm -f ~/.ssh/toy_deploy' EXIT
+          ssh -T -i ~/.ssh/toy_deploy -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 toydeploy@108.175.12.142 < toy-web-linux-x64.tar.gz
+      - name: Verify public inventory page
+        run: curl --retry 3 --retry-delay 2 --fail --silent --show-error http://108.175.12.142/csharp-demo/inventory > /dev/null

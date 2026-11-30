@@ -18,5 +18,10 @@ chmod 644 /var/lib/toydeploy/.ssh/authorized_keys
 printf 'toydeploy ALL=(root) NOPASSWD: /usr/local/sbin/deploy-toy-web ""\n' > /etc/sudoers.d/toy-web-deploy
 chmod 440 /etc/sudoers.d/toy-web-deploy
 visudo -cf /etc/sudoers.d/toy-web-deploy
+# AllowUsers is cumulative across sshd configuration files. Preserve existing rules.
+printf 'AllowUsers toydeploy\n' > /etc/ssh/sshd_config.d/70-toy-web-deploy.conf
+chmod 644 /etc/ssh/sshd_config.d/70-toy-web-deploy.conf
 sshd -t
+sshd -T | grep '^allowusers '
+systemctl reload ssh
 echo 'Restricted GitHub Actions deployment is enabled.'

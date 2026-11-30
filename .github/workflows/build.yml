@@ -1,0 +1,37 @@
+name: Build toy web app
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish self-contained Linux application
+        run: dotnet publish ToyWeb.csproj -c Release -r linux-x64 --self-contained true -o publish
+      - name: Smoke test published app
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./publish/ToyWeb --urls http://127.0.0.1:5080 > /tmp/toy-web.log 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" || true' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:5080/health; then break; fi
+            sleep 1
+          done
+          curl -fsS 'http://127.0.0.1:5080/?quantity=4' | grep -q 'Order total:.*50.00'
+          curl -fsS 'http://127.0.0.1:5080/?quantity=-1' | grep -q 'Enter a whole number'
+      - name: Package deployment
+        run: tar -czf toy-web-linux-x64.tar.gz -C publish .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toy-web-linux-x64
+          path: toy-web-linux-x64.tar.gz
+          retention-days: 7
